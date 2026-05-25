@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VideoHub</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #0f0f0f;
+      --card: #1a1a1a;
+      --border: #2a2a2a;
+      --accent: #ff4444;
+      --text: #e0e0e0;
+      --muted: #888;
+    }
+    body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; min-height: 100vh; }
+
+    /* ── Header ── */
+    header {
+      background: #111;
+      border-bottom: 1px solid var(--border);
+      padding: 0 20px;
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; gap: 16px; height: 60px;
+    }
+    .logo { font-size: 22px; font-weight: 700; color: var(--accent); text-decoration: none; white-space: nowrap; }
+    .search-wrap { flex: 1; max-width: 600px; display: flex; }
+    .search-wrap input {
+      flex: 1; padding: 8px 14px;
+      background: var(--card); border: 1px solid var(--border); border-right: none;
+      border-radius: 4px 0 0 4px; color: var(--text); font-size: 14px; outline: none;
+    }
+    .search-wrap input:focus { border-color: var(--accent); }
+    .search-wrap button {
+      padding: 8px 16px; background: var(--accent); border: none;
+      border-radius: 0 4px 4px 0; color: #fff; cursor: pointer; font-size: 14px;
+    }
+
+    /* ── Categories ── */
+    .categories {
+      display: flex; gap: 8px; padding: 14px 20px;
+      overflow-x: auto; background: #111; border-bottom: 1px solid var(--border);
+    }
+    .categories::-webkit-scrollbar { height: 4px; }
+    .categories::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+    .cat-btn {
+      padding: 6px 16px; border-radius: 20px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); cursor: pointer; white-space: nowrap;
+      font-size: 13px; transition: all .2s;
+    }
+    .cat-btn.active, .cat-btn:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* ── Grid ── */
+    .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 16px;
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--card); border-radius: 10px; overflow: hidden;
+      border: 1px solid var(--border); cursor: pointer;
+      transition: transform .2s, border-color .2s;
+    }
+    .card:hover { transform: translateY(-3px); border-color: var(--accent); }
+    .thumb-wrap { position: relative; aspect-ratio: 16/9; background: #222; overflow: hidden; }
+    .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; }
+    .thumb-placeholder { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 40px; }
+    .views-badge {
+      position: absolute; bottom: 6px; right: 6px;
+      background: rgba(0,0,0,.7); padding: 2px 7px; border-radius: 4px; font-size: 11px;
+    }
+    .card-body { padding: 10px; }
+    .card-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .card-cat { font-size: 12px; color: var(--accent); }
+    .card-desc { font-size: 12px; color: var(--muted); margin-top: 4px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+    /* ── States ── */
+    .loading, .empty {
+      grid-column: 1/-1; text-align: center; padding: 60px 0;
+      font-size: 18px; color: var(--muted);
+    }
+    .spinner { width: 40px; height: 40px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 14px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Pagination ── */
+    .pagination { display: flex; justify-content: center; gap: 8px; padding: 24px 0; flex-wrap: wrap; }
+    .page-btn {
+      padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); cursor: pointer; font-size: 14px;
+    }
+    .page-btn.active { background: var(--accent); border-color: var(--accent); }
+    .page-btn:disabled { opacity: .4; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+
+<header>
+  <a class="logo" href="index.html">🎬 VideoHub</a>
+  <div class="search-wrap">
+    <input type="text" id="searchInput" placeholder="Search videos…" />
+    <button onclick="doSearch()">Search</button>
+  </div>
+</header>
+
+<div class="categories" id="categories"></div>
+
+<div class="container">
+  <div class="grid" id="grid">
+    <div class="loading"><div class="spinner"></div>Loading videos…</div>
+  </div>
+  <div class="pagination" id="pagination"></div>
+</div>
+
+<script>
+  // ── CONFIG — change this to your Render backend URL ──
+  const API_URL = 'https://YOUR-BACKEND.onrender.com';
+
+  let currentPage = 1;
+  let currentCategory = 'All';
+  let currentSearch = '';
+
+  // ── Load categories ──
+  async function loadCategories() {
+    try {
+      const res = await fetch(`${API_URL}/api/categories`);
+      const cats = await res.json();
+      const wrap = document.getElementById('categories');
+      wrap.innerHTML = cats.map(c =>
+        `<button class="cat-btn ${c === 'All' ? 'active' : ''}" onclick="setCategory('${c}')">${c}</button>`
+      ).join('');
+    } catch {}
+  }
+
+  function setCategory(cat) {
+    currentCategory = cat;
+    currentPage = 1;
+    document.querySelectorAll('.cat-btn').forEach(b => b.classList.toggle('active', b.textContent === cat));
+    loadVideos();
+  }
+
+  function doSearch() {
+    currentSearch = document.getElementById('searchInput').value.trim();
+    currentPage = 1;
+    loadVideos();
+  }
+
+  document.getElementById('searchInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') doSearch();
+  });
+
+  // ── Load videos ──
+  async function loadVideos() {
+    const grid = document.getElementById('grid');
+    grid.innerHTML = '<div class="loading"><div class="spinner"></div>Loading…</div>';
+    try {
+      const params = new URLSearchParams({
+        page: currentPage,
+        limit: 20,
+        ...(currentCategory !== 'All' && { category: currentCategory }),
+        ...(currentSearch && { search: currentSearch }),
+      });
+      const res  = await fetch(`${API_URL}/api/videos?${params}`);
+      const data = await res.json();
+
+      if (!data.videos.length) {
+        grid.innerHTML = '<div class="empty">😕 No videos found</div>';
+        document.getElementById('pagination').innerHTML = '';
+        return;
+      }
+
+      grid.innerHTML = data.videos.map(v => `
+        <div class="card" onclick="openVideo('${v._id}')">
+          <div class="thumb-wrap">
+            ${v.thumbnail
+              ? `<img src="${v.thumbnail}" alt="${v.title}" loading="lazy" onerror="this.style.display='none';this.nextSibling.style.display='flex'">`
+              : ''}
+            <div class="thumb-placeholder" style="${v.thumbnail ? 'display:none' : ''}">🎬</div>
+            <span class="views-badge">👁 ${v.views}</span>
+          </div>
+          <div class="card-body">
+            <div class="card-title">${v.title}</div>
+            <div class="card-cat">${v.category}</div>
+            ${v.description ? `<div class="card-desc">${v.description}</div>` : ''}
+          </div>
+        </div>
+      `).join('');
+
+      renderPagination(data.pages);
+    } catch (e) {
+      grid.innerHTML = `<div class="empty">❌ Failed to load: ${e.message}</div>`;
+    }
+  }
+
+  function renderPagination(pages) {
+    const wrap = document.getElementById('pagination');
+    if (pages <= 1) { wrap.innerHTML = ''; return; }
+    let html = `<button class="page-btn" onclick="goPage(${currentPage - 1})" ${currentPage === 1 ? 'disabled' : ''}>← Prev</button>`;
+    for (let i = 1; i <= pages; i++) {
+      if (i === 1 || i === pages || Math.abs(i - currentPage) <= 2)
+        html += `<button class="page-btn ${i === currentPage ? 'active' : ''}" onclick="goPage(${i})">${i}</button>`;
+      else if (Math.abs(i - currentPage) === 3)
+        html += `<span style="color:var(--muted);padding:0 4px">…</span>`;
+    }
+    html += `<button class="page-btn" onclick="goPage(${currentPage + 1})" ${currentPage === pages ? 'disabled' : ''}>Next →</button>`;
+    wrap.innerHTML = html;
+  }
+
+  function goPage(p) { currentPage = p; loadVideos(); window.scrollTo(0, 0); }
+
+  function openVideo(id) {
+    window.location.href = `redirect.html?id=${id}`;
+  }
+
+  loadCategories();
+  loadVideos();
+</script>
+</body>
+</html>
